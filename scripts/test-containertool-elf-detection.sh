@@ -56,6 +56,16 @@ else
 fi
 
 #
+# Check that containertool does not warn about Mach-O executables when packaging a Linux executable
+#
+OUTPUT=$(swift run containertool --repository localhost:5000/macho_warning_test "$BIN_PATH/hello" --from scratch 2>&1)
+if printf -- "%s\n" "$OUTPUT" | grep -q "is a Mach-O executable" ; then
+  fatal "ELF warning: FAILED - unexpected Mach-O warning: $OUTPUT"
+else
+  log "ELF warning-free: PASSED"
+fi
+
+#
 # Build and package an aarch64 binary
 #
 SDK=aarch64-swift-linux-musl
@@ -71,4 +81,16 @@ if [ "$IMGARCH" = "arm64" ] ; then
   log "aarch64 detection: PASSED"
 else
   fatal "aarch64 detection: FAILED - image architecture was $IMGARCH; expected arm64"
+fi
+
+#
+# Check that containertool warns when a Mach-O executable is packaged for Linux
+#
+MACHO_PATH="$PKGPATH/macho"
+printf '\xcf\xfa\xed\xfe\x0c\x00\x00\x01\x00\x00\x00\x00\x02\x00\x00\x00' > "$MACHO_PATH"
+OUTPUT=$(swift run containertool --repository localhost:5000/macho_warning_test "$MACHO_PATH" --from scratch 2>&1)
+if printf -- "%s\n" "$OUTPUT" | grep -q "is a Mach-O executable" ; then
+  log "Mach-O warning: PASSED"
+else
+  fatal "Mach-O warning: FAILED - no warning in output: $OUTPUT"
 fi
