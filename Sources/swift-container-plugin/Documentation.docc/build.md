@@ -51,7 +51,34 @@ If you don't include a registry name in the `--repository` argument, the plugin 
 
 You can override the default registry by using the `--default-registry` argument or setting the `CONTAINERTOOL_DEFAULT_REGISTRY` environment variable.
 
-The following examples show how to publish images to some popular registry providers.
+The following examples show how to publish images to a local or hosted registry.
+
+### Local registry
+
+The plugin publishes to a registry. After publishing, your container runtime pulls the image into its local image store. A local registry lets you do both on your machine without publishing to a shared registry.
+
+For local development with Docker, start a registry and bind its port to the loopback address:
+
+```shell
+docker run --detach --rm --name swift-local-registry \
+    --publish 127.0.0.1:5000:5000 registry:3
+```
+
+From your Swift package directory, publish the statically linked x86_64 Linux build to the local registry:
+
+```shell
+swift package --swift-sdk x86_64-swift-linux-musl build-container-image \
+    --from scratch --repository 127.0.0.1:5000/myservice \
+    --allow-insecure-http destination --disable-netrc
+```
+
+This registry uses plain HTTP and has no authentication. Keep it on loopback and use it for local development.
+
+Pull the image into Docker, then follow <doc:run> to run your service:
+
+```shell
+docker pull --platform linux/amd64 127.0.0.1:5000/myservice:latest
+```
 
 ### Docker Hub
 
