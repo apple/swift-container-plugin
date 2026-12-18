@@ -198,6 +198,15 @@ enum AllowHTTP: String, ExpressibleByArgument, CaseIterable { case source, desti
         let executableURL = URL(fileURLWithPath: executable)
         let elfheader = try ELF.read(at: executableURL)
 
+        // A Mach-O (macOS) executable cannot run in a Linux container.   This can happen when
+        // containertool is used directly, or when the plugin is used without a Swift SDK to
+        // cross-compile for Linux, so warn the user before the image is built.
+        if let machOheader = try MachO.read(at: executableURL),
+            let warning = machOheader.warning(executablePath: executableURL.path, operatingSystem: os)
+        {
+            log(warning)
+        }
+
         let architecture =
             imageConfigurationOptions.architecture
             ?? env["CONTAINERTOOL_ARCHITECTURE"]
