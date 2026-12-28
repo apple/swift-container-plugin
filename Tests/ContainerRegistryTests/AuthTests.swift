@@ -14,7 +14,9 @@
 
 import Basics
 import Foundation
+import HTTPTypes
 import Testing
+@testable import ContainerRegistry
 
 struct AuthTests {
     // SwiftPM's NetrcAuthorizationProvider does not throw an error if the .netrc file
@@ -94,5 +96,52 @@ struct AuthTests {
         }
         #expect(user == "anotherlogin")
         #expect(password == "anotherpassword")
+    }
+}
+
+/// HTTPClient which answers every request with the same body
+private struct StubHTTPClient: HTTPClient {
+    var body: String
+
+    func executeRequestThrowing(_ request: HTTPRequest, expectingStatus: HTTPResponse.Status) async throws -> (
+        Data, HTTPResponse
+    ) { (Data(body.utf8), HTTPResponse(status: expectingStatus)) }
+
+    func executeRequestThrowing(
+        _ request: HTTPRequest,
+        uploading: Data,
+        expectingStatus: HTTPResponse.Status
+    ) async throws -> (Data, HTTPResponse) {
+        try await executeRequestThrowing(request, expectingStatus: expectingStatus)
+    }
+}
+
+struct BearerTokenTests {
+    func authorization(tokenResponse: String) async throws -> String? {
+        try await AuthHandler()
+            .auth(
+                registry: URL(string: "https://registry.example.com")!,
+                repository: ImageReference.Repository("swift/hello"),
+                actions: ["pull"],
+                withScheme: .bearer(
+                    #"Bearer realm="https://registry.example.com/token",service="registry.example.com""#
+                ),
+                usingClient: StubHTTPClient(body: tokenResponse)
+            )
+    }
+
+    // https://distribution.github.io/distribution/spec/auth/token/
+    // The server must send at least one of token and access_token.   If it sends both, they are equivalent.
+    @Test(arguments: [
+        #"{"token":"abc"}"#,
+        #"{"access_token":"abc"}"#,
+        #"{"token":"abc","access_token":"abc"}"#,
+    ])
+    func testTokenResponse(response: String) async throws {
+        #expect(try await authorization(tokenResponse: response) == "Bearer abc")
+    }
+
+    @Test func testMissingToken() async throws {
+        await #expect(throws: RegistryClientError.self) { try await authorization(tokenResponse: "{}") }
     }
 }

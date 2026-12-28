@@ -27,6 +27,7 @@ public enum RegistryClientError: Error {
     case invalidDigestAlgorithm(String)
     case digestMismatch(expected: String, registry: String)
     case unexpectedRegistryResponse(status: Int, body: String)
+    case missingBearerToken
 }
 
 extension RegistryClientError: CustomStringConvertible {
@@ -41,6 +42,7 @@ extension RegistryClientError: CustomStringConvertible {
             return "Digest mismatch: expected \(expected), registry sent \(registry)"
         case let .unexpectedRegistryResponse(status, body):
             return "Registry returned HTTP \(status): \(body)"
+        case .missingBearerToken: return "Authentication server's response did not include a token"
         }
     }
 }
