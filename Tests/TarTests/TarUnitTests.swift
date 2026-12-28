@@ -107,6 +107,33 @@ let trailer = [UInt8](repeating: 0, count: trailerSize)
         }
     }
 
+    @Test func testLongNameIsSplit() async throws {
+        let directory = String(repeating: "d", count: 60)
+        let file = String(repeating: "f", count: 60)
+
+        let hdr = try TarHeader(name: "/\(directory)/\(file)", prefix: "app.resources")
+        #expect(hdr.prefix == "app.resources//\(directory)")
+        #expect(hdr.name == file)
+
+        let noPrefix = try TarHeader(name: "\(directory)/\(file)")
+        #expect(noPrefix.prefix == directory)
+        #expect(noPrefix.name == file)
+    }
+
+    @Test func testNameFieldLimit() async throws {
+        let longest = String(repeating: "f", count: 99)
+        #expect(try TarHeader(name: longest, prefix: "p").name == longest)
+
+        // There is no directory which can be moved to the prefix.
+        // The name has fewer than 100 characters in the second case, but does not fit in the field when encoded.
+        for tooLong in [longest + "f", String(repeating: "\u{e9}", count: 60)] {
+            #expect(throws: TarError.invalidName(tooLong)) { try TarHeader(name: tooLong, prefix: "p") }
+        }
+
+        let deep = Array(repeating: "directory", count: 30).joined(separator: "/")
+        #expect(throws: TarError.invalidName(deep)) { try TarHeader(name: deep) }
+    }
+
     @Test func testSingleEmptyFileHeader() async throws {
         let hdr = try TarHeader(name: "filename", size: 0).bytes
         #expect(hdr.count == 512)

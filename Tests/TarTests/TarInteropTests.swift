@@ -165,6 +165,15 @@ import Testing
         #expect(output == expected)
     }
 
+    @Test func testLongName() async throws {
+        let directory = String(repeating: "d", count: 60)
+        let file = String(repeating: "f", count: 60)
+        let archive = try Archive().appendingFile(name: "\(directory)/\(file)", prefix: "app.resources", data: [])
+
+        let output = try await tarListContents(archive.bytes)
+        #expect(output.hasSuffix(" app.resources/\(directory)/\(file)"))
+    }
+
     @Test func testDirectory() async throws {
         var archive: [UInt8] = []
 

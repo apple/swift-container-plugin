@@ -192,6 +192,32 @@ public enum MemberType: String {
 
 // maybe limited string, octal6 and octal11 should be separate types
 
+/// Moves leading directories from a member's name to its prefix if the name is too long for the header's name field.
+/// - Parameters:
+///   - name: Archive member name
+///   - prefix: Filename prefix
+/// - Returns: A prefix and name which fit in their fields and refer to the same path.
+/// - Throws: If the path cannot be divided to fit the fields.
+func splitName(_ name: String, prefix: String) throws -> (prefix: String, name: String) {
+    // Both fields are written with a null terminator
+    let maxName = Field.name.count - 1
+    let maxPrefix = Field.prefix.count - 1
+
+    if name.utf8.count <= maxName && prefix.utf8.count <= maxPrefix { return (prefix, name) }
+
+    // Tar readers join the prefix and name with a slash
+    let path = prefix.isEmpty ? name : "\(prefix)/\(name)"
+    for slash in path.indices where path[slash] == "/" {
+        let head = path[..<slash]
+        let tail = path[path.index(after: slash)...]
+        if !tail.isEmpty && tail.utf8.count <= maxName && head.utf8.count <= maxPrefix {
+            return (String(head), String(tail))
+        }
+    }
+
+    throw TarError.invalidName(name)
+}
+
 /// Represents a single tar archive member header
 public struct TarHeader {
     /// Member file name when unpacked
@@ -278,6 +304,8 @@ public struct TarHeader {
         guard name.count > 0 else {
             throw TarError.invalidName(name)
         }
+
+        let (prefix, name) = try splitName(name, prefix: prefix)
 
         self.name = name
         self.mode = mode
