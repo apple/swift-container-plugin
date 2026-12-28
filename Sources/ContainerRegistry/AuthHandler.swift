@@ -20,10 +20,11 @@ import HTTPTypes
 struct BearerTokenResponse: Codable {
     /// An opaque Bearer token that clients should supply to
     /// subsequent requests in the Authorization header.
-    var token: String
+    var token: String?
 
     /// For compatibility with OAuth 2.0, the registry considers
     /// access_token to be a synonym for token.
+    /// Some registries, such as Azure Container Registry, only send access_token.
     var access_token: String?
 
     /// Number of seconds the token will remain valid.
@@ -194,7 +195,10 @@ public struct AuthHandler {
 
             let (data, _) = try await client.executeRequestThrowing(tokenRequest, expectingStatus: .ok)
             let tokenResponse = try JSONDecoder().decode(BearerTokenResponse.self, from: data)
-            return "Bearer \(tokenResponse.token)"
+            guard let token = tokenResponse.token ?? tokenResponse.access_token else {
+                throw RegistryClientError.missingBearerToken
+            }
+            return "Bearer \(token)"
         }
     }
 }
