@@ -88,7 +88,10 @@ let package = Package(
             dependencies: [.target(name: "ContainerRegistry")],
             resources: [.process("Resources")]
         ),
-        .testTarget(name: "containertoolTests", dependencies: [.target(name: "containertool")]),
+        .testTarget(
+            name: "containertoolTests",
+            dependencies: [.target(name: "containertool"), .target(name: "Tar")]
+        ),
         .testTarget(name: "TarTests", dependencies: [.target(name: "Tar")]),
     ],
     swiftLanguageModes: [.v6]

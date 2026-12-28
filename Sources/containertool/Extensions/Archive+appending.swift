@@ -57,7 +57,7 @@ extension Archive {
             try ret.appendDirectory(name: directoryPath)
         }
 
-        try ret.appendFile(name: destinationPath.path(), data: data)
+        try ret.appendFile(name: destinationPath.path(percentEncoded: false), data: data)
         return ret
     }
 
@@ -80,7 +80,7 @@ extension Archive {
                 throw ("Unable to get file type for \(subpath)")
             }
 
-            let subpath = destinationPath.appending(path: subpath).path()
+            let subpath = destinationPath.appending(path: subpath).path(percentEncoded: false)
             switch filetype {
             case .typeRegular:
                 let resource = try [UInt8](Data(contentsOf: root.appending(path: subpath)))
