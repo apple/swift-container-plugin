@@ -222,6 +222,7 @@ extension RegistryClient {
         var actions: [String]  // Actions required by this operation
         var accepting: [String] = []  // Acceptable response types
         var contentType: String? = nil  // Request data type
+        var pullRepository: ImageReference.Repository? = nil  // Second repository which must be readable
 
         func url(relativeTo registry: URL) -> URL {
             switch destination {
@@ -333,6 +334,30 @@ extension RegistryClient {
                 contentType: contentType
             )
         }
+
+        static func post(
+            _ repository: ImageReference.Repository,
+            url: URL,
+            pullingFrom pullRepository: ImageReference.Repository
+        ) -> RegistryOperation {
+            .init(
+                method: .post,
+                repository: repository,
+                destination: .url(url),
+                actions: ["push", "pull"],
+                pullRepository: pullRepository
+            )
+        }
+    }
+
+    // Credentials permitting an operation
+    private func authorization(for operation: RegistryOperation) async throws -> String? {
+        var scopes = [AuthHandler.scope(repository: operation.repository, actions: operation.actions)]
+        if let pullRepository = operation.pullRepository {
+            scopes.append(AuthHandler.scope(repository: pullRepository, actions: ["pull"]))
+        }
+        return try await auth?
+            .auth(registry: registryURL, scopes: scopes, withScheme: authChallenge, usingClient: client)
     }
 
     /// Execute an HTTP request with no request body.
@@ -350,14 +375,7 @@ extension RegistryClient {
         expectingStatus success: HTTPResponse.Status = .ok,
         decodingErrors errors: [HTTPResponse.Status]
     ) async throws -> (data: Data, response: HTTPResponse) {
-        let authorization = try await auth?
-            .auth(
-                registry: registryURL,
-                repository: operation.repository,
-                actions: operation.actions,
-                withScheme: authChallenge,
-                usingClient: client
-            )
+        let authorization = try await authorization(for: operation)
 
         let request = HTTPRequest(
             method: operation.method,
@@ -397,14 +415,7 @@ extension RegistryClient {
         expectingStatus success: HTTPResponse.Status,
         decodingErrors errors: [HTTPResponse.Status]
     ) async throws -> (data: Data, response: HTTPResponse) {
-        let authorization = try await auth?
-            .auth(
-                registry: registryURL,
-                repository: operation.repository,
-                actions: operation.actions,
-                withScheme: authChallenge,
-                usingClient: client
-            )
+        let authorization = try await authorization(for: operation)
 
         let request = HTTPRequest(
             method: operation.method,

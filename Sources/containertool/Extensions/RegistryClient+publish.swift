@@ -183,7 +183,8 @@ func publishContainerImage<Source: ImageSource, Destination: ImageDestination>(
             digest: ImageReference.Digest(layer.digest),
             fromRepository: baseImage.repository,
             toClient: destination,
-            toRepository: destinationImage.repository
+            toRepository: destinationImage.repository,
+            mountIfPossible: baseImage.registry == destinationImage.registry
         )
     }
 

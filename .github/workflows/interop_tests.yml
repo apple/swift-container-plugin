@@ -43,6 +43,28 @@ jobs:
                   docker cp second:/payload second.payload
                   grep second second.payload
 
+            # The base image is in another repository on the same registry, so its layer should be mounted
+            - name: Build on a base image from another repository, which should mount its layer
+              run: |
+                  echo base layer > base_payload
+                  swift run containertool --repository localhost:5000/mount_base base_payload --from scratch
+                  echo application layer > app_payload
+                  swift run containertool --repository localhost:5000/mount_app app_payload \
+                      --from localhost:5000/mount_base:latest 2> mount.log
+                  cat mount.log
+                  manifest() {
+                      curl --fail --silent -H "Accept: $2" "http://localhost:5000/v2/mount_base/manifests/$1"
+                  }
+                  digest=$(manifest latest application/vnd.oci.image.index.v1+json | jq -r '.manifests[0].digest')
+                  layer=$(manifest "$digest" application/vnd.oci.image.manifest.v1+json | jq -r '.layers[0].digest')
+                  grep "Layer $layer: mounted" mount.log
+                  if grep -q fetching mount.log; then exit 1; fi
+                  docker create --name mounted --pull always localhost:5000/mount_app
+                  docker cp mounted:/base_payload mounted.base_payload
+                  docker cp mounted:/app_payload mounted.app_payload
+                  grep "base layer" mounted.base_payload
+                  grep "application layer" mounted.app_payload
+
     elf-detection-test:
         name: Containertool ELF detection test
         # https://github.com/swiftlang/swift-package-manager/issues/10535#issuecomment-6299156967
