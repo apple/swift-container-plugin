@@ -207,7 +207,8 @@ extension RegistryClient: ImageDestination {
                 expectingStatus: .created,
                 decodingErrors: []
             )
-            if let serverDigest = httpResponse.response.headerFields[.dockerContentDigest], serverDigest != "\(digest)" {
+            if let serverDigest = httpResponse.response.headerFields[.dockerContentDigest], serverDigest != "\(digest)"
+            {
                 throw RegistryClientError.digestMismatch(expected: "\(digest)", registry: serverDigest)
             }
             return nil

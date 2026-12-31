@@ -69,7 +69,8 @@ private final class FakeRegistry: HTTPClient {
         return replies.removeFirst()
     }
 
-    private func respond(to request: HTTPRequest, expecting status: HTTPResponse.Status) throws -> (Data, HTTPResponse) {
+    private func respond(to request: HTTPRequest, expecting status: HTTPResponse.Status) throws -> (Data, HTTPResponse)
+    {
         let reply = try reply(to: request)
         if reply.cancelsTask { withUnsafeCurrentTask { $0?.cancel() } }
         if let failure = reply.failure { throw failure }
