@@ -16,7 +16,7 @@ import struct Foundation.Data
 import ContainerRegistry
 
 extension ImageSource {
-    /// Copies a blob from another registry to this one.
+    /// Copies a blob to a repository on another client, mounting it if possible.
     /// - Parameters:
     ///   - digest: The digest of the blob to copy.
     ///   - sourceRepository: The repository from which the blob should be copied.

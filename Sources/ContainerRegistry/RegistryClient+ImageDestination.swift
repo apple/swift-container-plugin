@@ -18,14 +18,6 @@ import struct Foundation.URL
 import struct Foundation.URLQueryItem
 import HTTPTypes
 
-/// The ways in which a registry can accept a request to mount a blob.
-private enum MountResponse {
-    case mounted
-    /// The registry did not mount the blob, but opened a session to which it can be uploaded.
-    case uploadSession(URL)
-    case differentDigest(String)
-}
-
 extension RegistryClient: ImageDestination {
     // Internal helper method to initiate a blob upload in 'two shot' mode
     func startBlobUploadSession(repository: ImageReference.Repository) async throws -> URL {
@@ -151,20 +143,23 @@ extension RegistryClient: ImageDestination {
         fromRepository sourceRepository: ImageReference.Repository,
         fetch: () async throws -> Data
     ) async throws -> ContentDescriptor? {
-        var uploadSession: URL? = nil
+        let uploadSession: URL?
 
         // Mounting only saves time, so no failure to mount is an error.   Nothing but the mount request
         // belongs in this do block, so that a failed download is never mistaken for a refused mount.
         do {
-            switch try await requestMount(repository: repository, digest: digest, fromRepository: sourceRepository) {
-            case .mounted: return nil
-            case .uploadSession(let location): uploadSession = location
-            case .differentDigest(let serverDigest):
-                let message = "Layer \(digest): registry mounted \(serverDigest) instead, copying\n"
-                FileHandle.standardError.write(Data(message.utf8))
-            }
+            guard
+                let location = try await requestMount(
+                    repository: repository,
+                    digest: digest,
+                    fromRepository: sourceRepository
+                )
+            else { return nil }
+            uploadSession = location
         } catch {
             try Task.checkCancellation()
+            warn("Layer \(digest): not mounted, copying: \(error)")
+            uploadSession = nil
         }
 
         let data = try await fetch()
@@ -180,17 +175,25 @@ extension RegistryClient: ImageDestination {
             } catch {
                 // The session was opened before the download started, so it could have expired since.
                 try Task.checkCancellation()
+                warn("Layer \(digest): upload failed, retrying: \(error)")
             }
         }
 
         return try await putBlob(repository: repository, data: data)
     }
 
+    // ContainerRegistry has no logger, and these failures are recovered from, so they cannot be thrown
+    private func warn(_ message: String) {
+        FileHandle.standardError.write(Data("\(message)\n".utf8))
+    }
+
+    // Returns nil if the blob was mounted.   If the registry did not mount it but opened a session
+    // to which it can be uploaded, returns the session's URL.
     private func requestMount(
         repository: ImageReference.Repository,
         digest: ImageReference.Digest,
         fromRepository sourceRepository: ImageReference.Repository
-    ) async throws -> MountResponse {
+    ) async throws -> URL? {
         // A full URL, because a subpath would have its '?' percent-encoded
         let url = registryURL.distributionEndpoint(forRepository: repository, andEndpoint: "blobs/uploads/")
             .appending(queryItems: [
@@ -205,11 +208,11 @@ extension RegistryClient: ImageDestination {
                 decodingErrors: []
             )
             if let serverDigest = httpResponse.response.headerFields[.dockerContentDigest], serverDigest != "\(digest)" {
-                return .differentDigest(serverDigest)
+                throw RegistryClientError.digestMismatch(expected: "\(digest)", registry: serverDigest)
             }
-            return .mounted
+            return nil
         } catch HTTPClientError.unexpectedStatusCode(status: .accepted, let response, _) {
-            return .uploadSession(try uploadLocation(from: response))
+            return try uploadLocation(from: response)
         }
     }
 

@@ -288,6 +288,7 @@ struct SmokeTests {
 
         #expect(uploaded?.digest == "\(digest)")
         #expect(recorder.requests.map(\.method) == [.get, .post, .put])
+        #expect(recorder.requests.dropFirst().first?.path?.contains("/blobs/uploads/?mount=") == true)
         #expect(try await client.blobExists(repository: destination, digest: digest))
     }
 }

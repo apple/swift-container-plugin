@@ -287,6 +287,7 @@ struct MountBlobTests {
 
         #expect(result?.digest == blobDigest)
         #expect(fetches == 1)
+        #expect(registry.tokenRequests.first?.url?.query?.contains("repository:source:pull") == true)
         #expect(summary(registry.requests) == [plainPost, upload("second")])
     }
 }

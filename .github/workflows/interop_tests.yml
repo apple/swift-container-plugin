@@ -49,9 +49,10 @@ jobs:
                   echo base layer > base_payload
                   swift run containertool --repository localhost:5000/mount_base base_payload --from scratch
                   echo application layer > app_payload
+                  # Show the log even if publishing fails
+                  trap 'cat mount.log' EXIT
                   swift run containertool --repository localhost:5000/mount_app app_payload \
                       --from localhost:5000/mount_base:latest 2> mount.log
-                  cat mount.log
                   manifest() {
                       curl --fail --silent -H "Accept: $2" "http://localhost:5000/v2/mount_base/manifests/$1"
                   }
