@@ -173,6 +173,26 @@ public struct AuthHandler {
         withScheme scheme: AuthChallenge,
         usingClient client: HTTPClient
     ) async throws -> String? {
+        try await self.auth(
+            registry: registry,
+            scopes: [Self.scope(repository: repository, actions: actions)],
+            withScheme: scheme,
+            usingClient: client
+        )
+    }
+
+    static func scope(repository: ImageReference.Repository, actions: [String]) -> String {
+        "repository:\(repository):\(actions.joined(separator: ","))"
+    }
+
+    // As above, for requests which need permissions on more than one repository.
+    // Some registries only look at the first scope, so put the most important one first.
+    func auth(
+        registry: URL,
+        scopes: [String],
+        withScheme scheme: AuthChallenge,
+        usingClient client: HTTPClient
+    ) async throws -> String? {
         switch scheme {
         case .none: return nil
         case .basic: return localCredentials(forURL: registry)
@@ -185,7 +205,7 @@ public struct AuthHandler {
             var parsedChallenge = try parseChallenge(
                 challenge.dropFirst("bearer".count).trimmingCharacters(in: .whitespacesAndNewlines)
             )
-            parsedChallenge.scope = ["repository:\(repository):\(actions.joined(separator: ","))"]
+            parsedChallenge.scope = scopes
             guard let challengeURL = parsedChallenge.url else { return nil }
             var tokenRequest = HTTPRequest(url: challengeURL)
             if let credentials = localCredentials(forURL: challengeURL) {

@@ -85,10 +85,17 @@ let package = Package(
         ),
         .testTarget(
             name: "ContainerRegistryTests",
-            dependencies: [.target(name: "ContainerRegistry")],
+            dependencies: [
+                .target(name: "ContainerRegistry"),
+                .product(name: "HTTPTypes", package: "swift-http-types"),
+                .product(name: "HTTPTypesFoundation", package: "swift-http-types"),
+            ],
             resources: [.process("Resources")]
         ),
-        .testTarget(name: "containertoolTests", dependencies: [.target(name: "containertool")]),
+        .testTarget(
+            name: "containertoolTests",
+            dependencies: [.target(name: "containertool"), .target(name: "ContainerRegistry")]
+        ),
         .testTarget(name: "TarTests", dependencies: [.target(name: "Tar")]),
     ],
     swiftLanguageModes: [.v6]

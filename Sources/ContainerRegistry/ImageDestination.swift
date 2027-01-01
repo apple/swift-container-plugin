@@ -44,6 +44,22 @@ public protocol ImageDestination {
         data: Data
     ) async throws -> ContentDescriptor
 
+    /// Mounts a blob held by another repository on this destination, uploading it if it cannot be mounted.
+    ///
+    /// - Parameters:
+    ///   - repository: Name of the destination repository.
+    ///   - digest: Digest of the blob.
+    ///   - sourceRepository: Name of the repository, on the same registry, which already holds the blob.
+    ///   - fetch: Returns the blob's data.   It is only called if the blob has to be uploaded, and at most once.
+    /// - Returns: `nil` if the blob was mounted, otherwise a ContentDescriptor representing the uploaded blob.
+    /// - Throws: If the blob cannot be mounted and fetching or uploading it fails.
+    func mountBlob(
+        repository: ImageReference.Repository,
+        digest: ImageReference.Digest,
+        fromRepository sourceRepository: ImageReference.Repository,
+        fetch: () async throws -> Data
+    ) async throws -> ContentDescriptor?
+
     /// Encodes and uploads a JSON object.
     ///
     /// - Parameters:
@@ -120,6 +136,24 @@ extension ImageDestination {
         data: Data
     ) async throws -> ContentDescriptor {
         try await putBlob(repository: repository, mediaType: mediaType, data: data)
+    }
+
+    /// Fetches the blob and uploads it, for destinations which cannot mount blobs.
+    ///
+    /// - Parameters:
+    ///   - repository: Name of the destination repository.
+    ///   - digest: Digest of the blob.
+    ///   - sourceRepository: Name of the repository which holds the blob.
+    ///   - fetch: Returns the blob's data.
+    /// - Returns: A ContentDescriptor representing the uploaded blob.
+    /// - Throws: If fetching or uploading the blob fails.
+    public func mountBlob(
+        repository: ImageReference.Repository,
+        digest: ImageReference.Digest,
+        fromRepository sourceRepository: ImageReference.Repository,
+        fetch: () async throws -> Data
+    ) async throws -> ContentDescriptor? {
+        try await putBlob(repository: repository, data: try await fetch())
     }
 
     /// Upload an image configuration record to the registry.

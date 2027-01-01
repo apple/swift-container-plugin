@@ -13,7 +13,9 @@
 //===----------------------------------------------------------------------===//
 
 import struct Foundation.Data
+import class Foundation.FileHandle
 import struct Foundation.URL
+import struct Foundation.URLQueryItem
 import HTTPTypes
 
 extension RegistryClient: ImageDestination {
@@ -30,7 +32,12 @@ extension RegistryClient: ImageDestination {
             decodingErrors: [.notFound]
         )
 
-        guard let location = httpResponse.response.headerFields[.location] else {
+        return try uploadLocation(from: httpResponse.response)
+    }
+
+    // The URL of the upload session which a response has opened
+    private func uploadLocation(from response: HTTPResponse) throws -> URL {
+        guard let location = response.headerFields[.location] else {
             throw HTTPClientError.missingResponseHeader("Location")
         }
 
@@ -88,7 +95,16 @@ extension RegistryClient: ImageDestination {
     ) async throws -> ContentDescriptor {
         // Ask the server to open a session and tell us where to upload our data
         let location = try await startBlobUploadSession(repository: repository)
+        return try await uploadBlob(repository: repository, mediaType: mediaType, data: data, to: location)
+    }
 
+    // Uploads a blob to an open upload session
+    private func uploadBlob(
+        repository: ImageReference.Repository,
+        mediaType: String,
+        data: Data,
+        to location: URL
+    ) async throws -> ContentDescriptor {
         // Append the digest to the upload location, as the specification requires.
         // The server's URL is arbitrary and might already contain query items which we must not overwrite.
         // The URL could even point to a different host.
@@ -110,6 +126,95 @@ extension RegistryClient: ImageDestination {
             assert("\(digest)" == serverDigest)
         }
         return .init(mediaType: mediaType, digest: "\(digest)", size: Int64(data.count))
+    }
+
+    /// Mounts a blob held by another repository on this registry, uploading it if the registry does not mount it.
+    ///
+    /// - Parameters:
+    ///   - repository: Name of the destination repository.
+    ///   - digest: Digest of the blob.
+    ///   - sourceRepository: Name of the repository which already holds the blob.
+    ///   - fetch: Returns the blob's data.   It is only called if the blob has to be uploaded, and at most once.
+    /// - Returns: `nil` if the blob was mounted, otherwise a ContentDescriptor representing the uploaded blob.
+    /// - Throws: If the blob cannot be mounted and fetching or uploading it fails.
+    public func mountBlob(
+        repository: ImageReference.Repository,
+        digest: ImageReference.Digest,
+        fromRepository sourceRepository: ImageReference.Repository,
+        fetch: () async throws -> Data
+    ) async throws -> ContentDescriptor? {
+        let uploadSession: URL?
+
+        // Mounting only saves time, so no failure to mount is an error.   Nothing but the mount request
+        // belongs in this do block, so that a failed download is never mistaken for a refused mount.
+        do {
+            guard
+                let location = try await requestMount(
+                    repository: repository,
+                    digest: digest,
+                    fromRepository: sourceRepository
+                )
+            else { return nil }
+            uploadSession = location
+        } catch {
+            try Task.checkCancellation()
+            warn("Layer \(digest): not mounted, copying: \(error)")
+            uploadSession = nil
+        }
+
+        let data = try await fetch()
+
+        if let uploadSession {
+            do {
+                return try await uploadBlob(
+                    repository: repository,
+                    mediaType: "application/octet-stream",
+                    data: data,
+                    to: uploadSession
+                )
+            } catch {
+                // The session was opened before the download started, so it could have expired since.
+                try Task.checkCancellation()
+                warn("Layer \(digest): upload failed, retrying: \(error)")
+            }
+        }
+
+        return try await putBlob(repository: repository, data: data)
+    }
+
+    // ContainerRegistry has no logger, and these failures are recovered from, so they cannot be thrown
+    private func warn(_ message: String) {
+        FileHandle.standardError.write(Data("\(message)\n".utf8))
+    }
+
+    // Returns nil if the blob was mounted.   If the registry did not mount it but opened a session
+    // to which it can be uploaded, returns the session's URL.
+    private func requestMount(
+        repository: ImageReference.Repository,
+        digest: ImageReference.Digest,
+        fromRepository sourceRepository: ImageReference.Repository
+    ) async throws -> URL? {
+        // A full URL, because a subpath would have its '?' percent-encoded
+        let url = registryURL.distributionEndpoint(forRepository: repository, andEndpoint: "blobs/uploads/")
+            .appending(queryItems: [
+                .init(name: "mount", value: "\(digest)"),
+                .init(name: "from", value: "\(sourceRepository)"),
+            ])
+
+        do {
+            let httpResponse = try await executeRequestThrowing(
+                .post(repository, url: url, pullingFrom: sourceRepository),
+                expectingStatus: .created,
+                decodingErrors: []
+            )
+            if let serverDigest = httpResponse.response.headerFields[.dockerContentDigest], serverDigest != "\(digest)"
+            {
+                throw RegistryClientError.digestMismatch(expected: "\(digest)", registry: serverDigest)
+            }
+            return nil
+        } catch HTTPClientError.unexpectedStatusCode(status: .accepted, let response, _) {
+            return try uploadLocation(from: response)
+        }
     }
 
     /// Uploads a blob to the registry.

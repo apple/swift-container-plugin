@@ -12,9 +12,34 @@
 //
 //===----------------------------------------------------------------------===//
 
-import class Foundation.ProcessInfo
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import HTTPTypes
+import HTTPTypesFoundation
 @testable import ContainerRegistry
 import Testing
+
+// Passes requests to a real registry, remembering what was sent
+private final class RecordingClient: HTTPClient {
+    private(set) var requests: [HTTPRequest] = []
+    private let session = URLSession(configuration: .ephemeral)
+
+    func executeRequestThrowing(_ request: HTTPRequest, expectingStatus: HTTPResponse.Status) async throws -> (
+        Data, HTTPResponse
+    ) {
+        requests.append(request)
+        return try await session.executeRequestThrowing(request, expectingStatus: expectingStatus)
+    }
+
+    func executeRequestThrowing(_ request: HTTPRequest, uploading: Data, expectingStatus: HTTPResponse.Status)
+        async throws -> (Data, HTTPResponse)
+    {
+        requests.append(request)
+        return try await session.executeRequestThrowing(request, uploading: uploading, expectingStatus: expectingStatus)
+    }
+}
 
 struct SmokeTests {
     // These are basic tests to exercise the main registry operations.
@@ -226,5 +251,44 @@ struct SmokeTests {
         )
 
         #expect(configuration == downloaded)
+    }
+
+    // Intent: a layer the registry already holds is not sent again (issue #110)
+    @Test func testMountBlob() async throws {
+        let source = try ImageReference.Repository("testmountblobsource")
+        let destination = try ImageReference.Repository("testmountblobdestination")
+        let descriptor = try await client.putBlob(repository: source, data: "mount me".data(using: .utf8)!)
+        let digest = try ImageReference.Digest(descriptor.digest)
+
+        let uploaded = try await client.mountBlob(repository: destination, digest: digest, fromRepository: source) {
+            Issue.record("A mounted blob should not be fetched")
+            return Data()
+        }
+
+        #expect(uploaded == nil)
+        #expect(try await client.blobExists(repository: destination, digest: digest))
+    }
+
+    // Intent: the upload session which a registry opens instead of mounting is used (issue #110)
+    @Test func testMountMissingBlobUsesOpenedSession() async throws {
+        let recorder = RecordingClient()
+        let client = try await RegistryClient(
+            registry: URL(string: "http://\(registryHost):\(registryPort)")!,
+            client: recorder
+        )
+        let source = try ImageReference.Repository("testmountmissingblobsource")
+        let destination = try ImageReference.Repository("testmountmissingblobdestination")
+        // Never uploaded to the source repository, so the registry cannot mount it
+        let data = "only the client has this".data(using: .utf8)!
+        let digest = ImageReference.Digest(of: data)
+
+        let uploaded = try await client.mountBlob(repository: destination, digest: digest, fromRepository: source) {
+            data
+        }
+
+        #expect(uploaded?.digest == "\(digest)")
+        #expect(recorder.requests.map(\.method) == [.get, .post, .put])
+        #expect(recorder.requests.dropFirst().first?.path?.contains("/blobs/uploads/?mount=") == true)
+        #expect(try await client.blobExists(repository: destination, digest: digest))
     }
 }
